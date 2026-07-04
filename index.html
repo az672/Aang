@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Zombie House Defense</title>
+<style>
+  :root {
+    --bg: #0b0f10;
+    --panel: #141b1d;
+    --accent: #6bd36b;
+    --danger: #d33b3b;
+    --gold: #f5c542;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: #e6f0e6;
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    height: 100%;
+    overflow: hidden;
+  }
+  #wrap {
+    position: relative;
+    width: 864px;
+    max-width: 100vw;
+    margin: 0 auto;
+  }
+  canvas {
+    display: block;
+    background: #10161a;
+    width: 100%;
+    height: auto;
+    touch-action: none;
+  }
+  /* ---- Overlays (menus) ---- */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    background: rgba(6, 9, 10, 0.86);
+    padding: 24px;
+  }
+  .overlay.show { display: flex; }
+  .overlay h1 {
+    font-size: 44px;
+    margin: 0 0 6px;
+    letter-spacing: 1px;
+    color: var(--accent);
+    text-shadow: 0 3px 0 #05330a, 0 0 22px rgba(107, 211, 107, .4);
+  }
+  .overlay h2 { font-size: 26px; margin: 8px 0; color: var(--gold); }
+  .overlay p { max-width: 560px; line-height: 1.5; color: #bfd0bf; }
+  .btn {
+    cursor: pointer;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 22px;
+    margin: 8px;
+    font-size: 18px;
+    font-weight: bold;
+    background: var(--accent);
+    color: #05230a;
+    transition: transform .08s ease, filter .12s ease;
+  }
+  .btn:hover { transform: translateY(-2px); filter: brightness(1.1); }
+  .btn.secondary { background: #29383b; color: #dfeadf; }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .controls {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 4px 18px;
+    margin: 14px auto;
+    font-size: 15px;
+    color: #cfe0cf;
+    text-align: left;
+  }
+  .controls b { color: var(--gold); }
+  .row { display: flex; flex-wrap: wrap; justify-content: center; }
+
+  /* ---- Locker / icon editor ---- */
+  #locker {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(6, 9, 10, 0.92);
+    padding: 18px;
+  }
+  #locker.show { display: flex; }
+  #locker h2 { color: var(--gold); margin: 0 0 4px; }
+  #locker p { color: #bfd0bf; margin: 2px 0 12px; font-size: 14px; }
+  #iconCanvas {
+    width: 320px; height: 320px;
+    image-rendering: pixelated;
+    background: #0e1417;
+    border: 3px solid #29383b;
+    border-radius: 8px;
+    cursor: crosshair;
+    touch-action: none;
+  }
+  .palette { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 12px 0; max-width: 340px; }
+  .swatch {
+    width: 30px; height: 30px; border-radius: 6px; cursor: pointer;
+    border: 3px solid transparent;
+  }
+  .swatch.active { border-color: #fff; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="864" height="640"></canvas>
+
+  <!-- Start / menu overlay -->
+  <div id="menu" class="overlay">
+    <h1>ZOMBIE HOUSE DEFENSE</h1>
+    <p>Survive <b>10 nights</b>. Each night lasts <b>10 minutes</b> and brings more zombies
+       (2, 4, 6, 8 … +2 each night). Board up your windows and doors with wood, push
+       furniture to barricade, grab the gun upstairs, and don't let them reach you.</p>
+    <div class="controls">
+      <span><b>WASD / Arrows</b></span><span>Move (push furniture into it)</span>
+      <span><b>E</b></span><span>Interact: grab wood/gun, board a window, use stairs</span>
+      <span><b>Mouse</b></span><span>Aim</span>
+      <span><b>Click / Space</b></span><span>Shoot (needs the gun from upstairs)</span>
+      <span><b>Locker (top-right)</b></span><span>Draw & customize your icon</span>
+    </div>
+    <div class="row">
+      <button class="btn" id="startBtn">Start Night 1</button>
+    </div>
+  </div>
+
+  <!-- Between-night overlay -->
+  <div id="nightEnd" class="overlay">
+    <h1>NIGHT SURVIVED</h1>
+    <h2 id="nightEndSub"></h2>
+    <p id="nightEndMsg"></p>
+    <button class="btn" id="nextNightBtn">Begin Next Night</button>
+  </div>
+
+  <!-- Game over overlay -->
+  <div id="gameOver" class="overlay">
+    <h1 style="color:var(--danger)">YOU DIED</h1>
+    <h2 id="gameOverSub"></h2>
+    <p>The horde overran the house. Try again?</p>
+    <button class="btn" id="retryBtn">Try Again</button>
+  </div>
+
+  <!-- Win overlay -->
+  <div id="win" class="overlay">
+    <h1 style="color:var(--gold)">🏆 YOU SURVIVED ALL 10 NIGHTS 🏆</h1>
+    <h2 id="winSub">Reward unlocked: The Golden Shotgun</h2>
+    <p>You held the house against the apocalypse. What now?</p>
+    <div class="row">
+      <button class="btn" id="playAgainBtn">Play Again</button>
+      <button class="btn secondary" id="stopBtn">Stop Playing</button>
+    </div>
+  </div>
+
+  <!-- Thanks / stopped overlay -->
+  <div id="stopped" class="overlay">
+    <h1>THANKS FOR PLAYING</h1>
+    <p>Refresh the page any time you want to defend the house again.</p>
+  </div>
+
+  <!-- Locker / icon editor -->
+  <div id="locker">
+    <h2>🔒 Your Locker</h2>
+    <p>Draw anything on your icon. Left-click / drag to paint. It appears in your HUD.</p>
+    <canvas id="iconCanvas" width="16" height="16"></canvas>
+    <div class="palette" id="palette"></div>
+    <div class="row">
+      <button class="btn" id="lockerSave">Save & Close</button>
+      <button class="btn secondary" id="lockerClear">Clear</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   ZOMBIE HOUSE DEFENSE
+   A single-file top-down survival game.
+   - White player, green zombies (yellow eyes, red blood)
+   - Two floors: wood + furniture downstairs, gun upstairs
+   - Board windows/doors, push furniture, shoot zombies
+   - 10 nights x 10 minutes, +2 zombies each night
+   ============================================================ */
+
+// ---------- Tunable constants ----------
+const TILE = 36;
+const COLS = 24;
+const ROWS = 16;
+const HUD_H = 64;                 // top HUD strip (px)
+const PLAY_W = COLS * TILE;       // 864
+const PLAY_H = ROWS * TILE;       // 576
+const NIGHT_DURATION = 600;       // seconds per night (10 minutes, per spec)
+const TOTAL_NIGHTS = 10;
+const MAX_BOARDS = 5;             // fully-boarded window strength
+const PLAYER_SPEED = 2.4;
+const ZOMBIE_SPEED = 0.9;
+const PLAYER_R = 12;
+const ZOMBIE_R = 12;
+const PLAYER_MAX_HP = 100;
+const SHOOT_COOLDOWN = 18;        // frames between shots
+const BULLET_SPEED = 9;
+
+// ---------- Canvas ----------
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// ---------- House maps (two floors, same footprint) ----------
+// Legend:  '#' wall  '.' inside floor  ' ' outside  'w' window  'd' door
+//          's' stairs  '@' player start  'g' gun  '*' wood pile  'c' chair/furniture
+const FLOOR0 = [
+  "                        ",
+  "                        ",
+  "    ####w####w####w##    ",
+  "    #..............#     ",
+  "    #....*.....c...#     ",
+  "    w..............w     ",
+  "    #......s.......#     ",
+  "    #..@...........#     ",
+  "    #.....c....*...#     ",
+  "    w..............w     ",
+  "    #..........c...#     ",
+  "    #....*.........#     ",
+  "    #..............#     ",
+  "    ####w###dd###w##     ",
+  "                        ",
+  "                        ",
+];
+const FLOOR1 = [
+  "                        ",
+  "                        ",
+  "    ####w####w####w##    ",
+  "    #..............#     ",
+  "    #..............#     ",
+  "    w......g.......w     ",
+  "    #......s.......#     ",
+  "    #..............#     ",
+  "    #..............#     ",
+  "    w..............w     ",
+  "    #..............#     ",
+  "    #..............#     ",
+  "    #..............#     ",
+  "    ####w####d####w##    ",
+  "                        ",
+  "                        ",
+];
+
+// Building center (for outward normals) computed from wall footprint
+const BUILDING_CX = 12 * TILE;
+const BUILDING_CY = 8 * TILE;
+
+// ---------- Game state ----------
+const State = { MENU: 'menu', PLAYING: 'playing', NIGHT_END: 'nightend',
+                GAME_OVER: 'gameover', WIN: 'win', LOCKER: 'locker' };
+let state = State.MENU;
+
+let night = 1;
+let timeLeft = NIGHT_DURATION;      // seconds
+let openings = [];                  // ground-floor windows/doors (barricades)
+let furnitures = [];                // pushable objects (floor 0)
+let woodPiles = [];                 // wood resource nodes (floor 0)
+let gunPickup = null;               // gun location (floor 1)
+let zombies = [];
+let bullets = [];
+let particles = [];
+let spawnQueue = [];                // pending zombie spawns for the night
+let spawnTimer = 0;
+
+const player = {
+  x: 0, y: 0, floor: 0, hp: PLAYER_MAX_HP,
+  wood: 0, hasGun: false, faceX: 1, faceY: 0, shootCd: 0, hurtFlash: 0,
+};
+
+// ---------- Input ----------
+const keys = {};
+let mouse = { x: PLAY_W / 2, y: PLAY_H / 2, over: false, down: false };
+
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(e.key.toLowerCase()))
+    e.preventDefault();
+  if (e.key.toLowerCase() === 'e') tryInteract();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+function canvasPos(evt) {
+  const r = canvas.getBoundingClientRect();
+  const sx = canvas.width / r.width, sy = canvas.height / r.height;
+  return { x: (evt.clientX - r.left) * sx, y: (evt.clientY - r.top) * sy };
+}
+canvas.addEventListener('mousemove', e => {
+  const p = canvasPos(e);
+  mouse.x = p.x; mouse.y = p.y - HUD_H; mouse.over = true;
+});
+canvas.addEventListener('mouseleave', () => mouse.over = false);
+canvas.addEventListener('mousedown', e => {
+  const p = canvasPos(e);
+  // Locker button hit test (top-right HUD)
+  if (p.y < HUD_H && p.x > PLAY_W - 58) { openLocker(); return; }
+  mouse.down = true;
+});
+window.addEventListener('mouseup', () => mouse.down = false);
+
+// ---------- Map helpers ----------
+function mapAt(floor, col, row) {
+  const m = floor === 0 ? FLOOR0 : FLOOR1;
+  if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return ' ';
+  return m[row][col];
+}
+function tileAtPx(floor, x, y) {
+  return mapAt(floor, Math.floor(x / TILE), Math.floor(y / TILE));
+}
+// Opening lookup by tile
+function openingAt(col, row) {
+  return openings.find(o => o.col === col && o.row === row) || null;
+}
+
+function isSolidForPlayer(x, y) {
+  const c = Math.floor(x / TILE), r = Math.floor(y / TILE);
+  const t = mapAt(player.floor, c, r);
+  if (t === '#') return true;
+  if (t === 'w' || t === 'd') return true; // player cannot pass openings
+  return false;
+}
+function isSolidForZombie(x, y) {
+  const c = Math.floor(x / TILE), r = Math.floor(y / TILE);
+  const t = mapAt(0, c, r);
+  if (t === '#') return true;
+  if (t === 'w' || t === 'd') {
+    const o = openingAt(c, r);
+    return o ? o.boards > 0 : false; // passable once broken through
+  }
+  return false;
+}
+
+// Circle-vs-tilemap movement with axis separation (sliding)
+function moveCircle(ent, dx, dy, r, solidFn) {
+  // X axis
+  let nx = ent.x + dx;
+  if (!hitsSolid(nx, ent.y, r, solidFn)) ent.x = nx;
+  // Y axis
+  let ny = ent.y + dy;
+  if (!hitsSolid(ent.x, ny, r, solidFn)) ent.y = ny;
+}
+function hitsSolid(x, y, r, solidFn) {
+  // sample the circle's bounding box corners + edges against tiles
+  for (let ox = -r; ox <= r; ox += r) {
+    for (let oy = -r; oy <= r; oy += r) {
+      if (solidFn(x + ox, y + oy)) return true;
+    }
+  }
+  return false;
+}
+
+// ---------- Level setup ----------
+function buildLevelFromMaps() {
+  openings = [];
+  furnitures = [];
+  woodPiles = [];
+  gunPickup = null;
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const t0 = FLOOR0[r][c];
+      const t1 = FLOOR1[r][c];
+      const cx = c * TILE + TILE / 2, cy = r * TILE + TILE / 2;
+      if (t0 === 'w' || t0 === 'd') {
+        // outward normal (dominant axis away from building center)
+        const dx = cx - BUILDING_CX, dy = cy - BUILDING_CY;
+        let nx = 0, ny = 0;
+        if (Math.abs(dx) > Math.abs(dy)) nx = Math.sign(dx); else ny = Math.sign(dy);
+        openings.push({
+          col: c, row: r, x: cx, y: cy, boards: 0,
+          type: t0 === 'd' ? 'door' : 'window',
+          furniture: false, nx, ny,
+        });
+      }
+      if (t0 === '@') { player.x = cx; player.y = cy; }
+      if (t0 === '*') woodPiles.push({ x: cx, y: cy, stock: 30 });
+      if (t0 === 'c') furnitures.push({ x: cx, y: cy, w: 26, h: 26, used: false });
+      if (t1 === 'g') gunPickup = { x: cx, y: cy };
+    }
+  }
+}
+
+function startNight(n) {
+  night = n;
+  timeLeft = NIGHT_DURATION;
+  zombies = [];
+  bullets = [];
+  particles = [];
+  spawnTimer = 0;
+
+  // Reset barricades & furniture each night (fresh boarding challenge),
+  // but keep player wood/gun progression.
+  buildLevelFromMaps();
+  // Preserve gun if already collected
+  if (player.hasGun) gunPickup = null;
+
+  player.floor = 0;
+  player.hp = PLAYER_MAX_HP;
+  // place player at start tile again
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      if (FLOOR0[r][c] === '@') { player.x = c*TILE+TILE/2; player.y = r*TILE+TILE/2; }
+
+  // Build spawn queue: night * 2 zombies, staggered across the night.
+  const count = n * 2;
+  spawnQueue = [];
+  const spread = Math.min(NIGHT_DURATION * 0.6, 300); // spawn all within first 60% (max 5 min)
+  for (let i = 0; i < count; i++) {
+    spawnQueue.push(2 + (i / count) * spread); // seconds elapsed at which to spawn
+  }
+
+  state = State.PLAYING;
+  hideAllOverlays();
+}
+
+function spawnZombie() {
+  if (openings.length === 0) return;
+  const o = openings[Math.floor(rand() * openings.length)];
+  // spawn 2 tiles outside the opening
+  const sx = o.x + o.nx * TILE * 2 + (rand() - 0.5) * TILE;
+  const sy = o.y + o.ny * TILE * 2 + (rand() - 0.5) * TILE;
+  zombies.push({
+    x: sx, y: sy, target: o, state: 'seek',
+    hp: 2, wob: rand() * Math.PI * 2, atkCd: 0,
+  });
+}
+
+// deterministic-ish rng wrapper (kept simple)
+function rand() { return Math.random(); }
+
+// ---------- Interaction (E key) ----------
+function tryInteract() {
+  if (state !== State.PLAYING) return;
+
+  // Stairs
+  const tHere = tileAtPx(player.floor, player.x, player.y);
+  if (tHere === 's') {
+    player.floor = player.floor === 0 ? 1 : 0;
+    return;
+  }
+  // Gun pickup (floor 1)
+  if (player.floor === 1 && gunPickup) {
+    if (dist(player.x, player.y, gunPickup.x, gunPickup.y) < TILE) {
+      player.hasGun = true;
+      gunPickup = null;
+      return;
+    }
+  }
+  if (player.floor === 0) {
+    // Wood pile
+    for (const wp of woodPiles) {
+      if (wp.stock > 0 && dist(player.x, player.y, wp.x, wp.y) < TILE) {
+        const take = Math.min(3, wp.stock);
+        wp.stock -= take; player.wood += take;
+        return;
+      }
+    }
+    // Board nearest opening with wood
+    let best = null, bd = 999;
+    for (const o of openings) {
+      const d = dist(player.x, player.y, o.x, o.y);
+      if (d < TILE * 1.3 && d < bd) { bd = d; best = o; }
+    }
+    if (best && player.wood > 0 && best.boards < MAX_BOARDS) {
+      best.boards++; player.wood--;
+      return;
+    }
+  }
+}
+
+// ---------- Update loop ----------
+let lastT = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  if (state === State.PLAYING) update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+function update(dt) {
+  // Timer
+  timeLeft -= dt;
+  if (timeLeft <= 0) { endNight(); return; }
+
+  // Spawns
+  const elapsed = NIGHT_DURATION - timeLeft;
+  while (spawnQueue.length && elapsed >= spawnQueue[0]) {
+    spawnQueue.shift();
+    spawnZombie();
+  }
+
+  updatePlayer(dt);
+  updateFurniture();
+  updateZombies(dt);
+  updateBullets();
+  updateParticles();
+
+  if (player.hurtFlash > 0) player.hurtFlash -= dt;
+  if (player.hp <= 0) { state = State.GAME_OVER; showOverlay('gameOver',
+      { gameOverSub: `You fell on Night ${night}.` }); }
+}
+
+function updatePlayer(dt) {
+  let dx = 0, dy = 0;
+  if (keys['a'] || keys['arrowleft']) dx -= 1;
+  if (keys['d'] || keys['arrowright']) dx += 1;
+  if (keys['w'] || keys['arrowup']) dy -= 1;
+  if (keys['s'] || keys['arrowdown']) dy += 1;
+  if (dx || dy) {
+    const len = Math.hypot(dx, dy);
+    dx /= len; dy /= len;
+    player.faceX = dx; player.faceY = dy;
+    moveCircle(player, dx * PLAYER_SPEED, dy * PLAYER_SPEED, PLAYER_R, isSolidForPlayer);
+  }
+
+  // Shooting
+  if (player.shootCd > 0) player.shootCd--;
+  const wantShoot = (mouse.down && mouse.over) || keys[' '];
+  if (wantShoot && player.hasGun && player.shootCd <= 0) {
+    fireGun();
+    player.shootCd = SHOOT_COOLDOWN;
+  }
+}
+
+function fireGun() {
+  let ax, ay;
+  if (mouse.over) { ax = mouse.x - player.x; ay = mouse.y - player.y; }
+  else { ax = player.faceX; ay = player.faceY; }
+  const len = Math.hypot(ax, ay) || 1;
+  ax /= len; ay /= len;
+  bullets.push({ x: player.x, y: player.y, vx: ax * BULLET_SPEED, vy: ay * BULLET_SPEED, life: 60 });
+  // muzzle particles
+  for (let i = 0; i < 4; i++)
+    particles.push(mkParticle(player.x + ax*14, player.y + ay*14, '#f5c542', 0.25, ax, ay));
+}
+
+function updateFurniture() {
+  // Player pushes furniture; furniture blocks openings when placed over them.
+  for (const f of furnitures) {
+    if (f.used) continue;
+    // player circle vs furniture rect overlap (only same floor 0)
+    if (player.floor === 0) {
+      const nearestX = Math.max(f.x - f.w/2, Math.min(player.x, f.x + f.w/2));
+      const nearestY = Math.max(f.y - f.h/2, Math.min(player.y, f.y + f.h/2));
+      const ddx = player.x - nearestX, ddy = player.y - nearestY;
+      const d2 = ddx*ddx + ddy*ddy;
+      if (d2 < PLAYER_R * PLAYER_R) {
+        // push furniture away from player along dominant axis
+        let pushX = 0, pushY = 0;
+        if (Math.abs(player.faceX) > Math.abs(player.faceY)) pushX = Math.sign(player.faceX) * 2.2;
+        else pushY = Math.sign(player.faceY) * 2.2;
+        if (pushX === 0 && pushY === 0) { pushX = Math.sign(ddx || 1); }
+        // try move furniture if destination not a wall
+        const tx = f.x + pushX, ty = f.y + pushY;
+        if (!furnitureBlocked(tx, f.y, f)) f.x = tx;
+        if (!furnitureBlocked(f.x, ty, f)) f.y = ty;
+        // keep player from overlapping
+        player.x = nearestX - Math.sign(ddx || 1) * (PLAYER_R + 1) * 0; // (soft)
+      }
+    }
+    // If furniture sits on an opening tile, convert to a strong barricade
+    const c = Math.floor(f.x / TILE), r = Math.floor(f.y / TILE);
+    const o = openingAt(c, r);
+    if (o) {
+      o.boards = MAX_BOARDS;
+      o.furniture = true;
+      f.used = true; // consumed into the barricade
+    }
+  }
+}
+function furnitureBlocked(x, y, f) {
+  // check the four corners against walls (not openings)
+  const pts = [[-f.w/2,-f.h/2],[f.w/2,-f.h/2],[-f.w/2,f.h/2],[f.w/2,f.h/2]];
+  for (const [ox, oy] of pts) {
+    const t = tileAtPx(0, x + ox, y + oy);
+    if (t === '#') return true;
+  }
+  return false;
+}
+
+function updateZombies(dt) {
+  for (const z of zombies) {
+    z.wob += dt * 6;
+    if (z.atkCd > 0) z.atkCd -= dt;
+
+    // Determine goal
+    let gx, gy;
+    const o = z.target;
+    const insideBuilding = tileAtPx(0, z.x, z.y) === '.' ||
+      tileAtPx(0, z.x, z.y) === 's' || tileAtPx(0, z.x, z.y) === '@' ||
+      tileAtPx(0, z.x, z.y) === '*' || tileAtPx(0, z.x, z.y) === 'c';
+
+    if (!insideBuilding && o) {
+      // heading for its opening
+      if (o.boards > 0 && dist(z.x, z.y, o.x, o.y) < TILE * 1.1) {
+        // attack barricade
+        z.state = 'attack';
+        if (z.atkCd <= 0) {
+          o.boards -= 0.5;
+          if (o.boards <= 0) { o.boards = 0; o.furniture = false; }
+          z.atkCd = 0.8;
+          particles.push(mkParticle(o.x, o.y, '#a9743a', 0.3, 0, 0));
+        }
+        gx = o.x; gy = o.y;
+      } else {
+        z.state = 'seek';
+        gx = o.x; gy = o.y;
+      }
+    } else {
+      // inside: chase player if same floor, else linger toward stairs area
+      z.state = 'chase';
+      if (player.floor === 0) { gx = player.x; gy = player.y; }
+      else { gx = BUILDING_CX; gy = BUILDING_CY; }
+    }
+
+    // Move toward goal (only if not purely attacking a strong barricade)
+    if (!(z.state === 'attack')) {
+      let ddx = gx - z.x, ddy = gy - z.y;
+      const len = Math.hypot(ddx, ddy) || 1;
+      ddx /= len; ddy /= len;
+      const wob = Math.sin(z.wob) * 0.25;
+      moveCircle(z, (ddx + -ddy*wob) * ZOMBIE_SPEED, (ddy + ddx*wob) * ZOMBIE_SPEED,
+                 ZOMBIE_R, isSolidForZombie);
+    }
+
+    // Contact damage to player (same floor)
+    if (player.floor === 0 && dist(z.x, z.y, player.x, player.y) < PLAYER_R + ZOMBIE_R) {
+      player.hp -= 14 * dt;
+      player.hurtFlash = 0.25;
+    }
+  }
+}
+
+function updateBullets() {
+  for (const b of bullets) {
+    b.x += b.vx; b.y += b.vy; b.life--;
+    if (b.life <= 0) { b.dead = true; continue; }
+    if (tileAtPx(player.floor, b.x, b.y) === '#') { b.dead = true; continue; }
+    // hit zombies (only ground floor combat)
+    if (player.floor === 0) {
+      for (const z of zombies) {
+        if (dist(b.x, b.y, z.x, z.y) < ZOMBIE_R + 3) {
+          z.hp -= 1; b.dead = true;
+          bloodBurst(z.x, z.y);
+          if (z.hp <= 0) { z.dead = true; bloodBurst(z.x, z.y); bloodBurst(z.x, z.y); }
+          break;
+        }
+      }
+    }
+  }
+  bullets = bullets.filter(b => !b.dead);
+  zombies = zombies.filter(z => !z.dead);
+}
+
+function bloodBurst(x, y) {
+  for (let i = 0; i < 8; i++) {
+    const a = rand() * Math.PI * 2, s = rand() * 2 + 0.5;
+    particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
+      life: 0.5 + rand()*0.4, max: 0.9, color: '#d33b3b', r: 2 + rand()*2 });
+  }
+}
+function mkParticle(x, y, color, life, dx, dy) {
+  const a = rand() * Math.PI * 2, s = rand() * 1.5;
+  return { x, y, vx: Math.cos(a)*s + dx*2, vy: Math.sin(a)*s + dy*2,
+    life, max: life, color, r: 1.5 + rand()*1.5 };
+}
+function updateParticles() {
+  for (const p of particles) {
+    p.x += p.vx; p.y += p.vy; p.vx *= 0.92; p.vy *= 0.92;
+    p.life -= 0.016;
+    if (p.life <= 0) p.dead = true;
+  }
+  particles = particles.filter(p => !p.dead);
+}
+
+function endNight() {
+  if (night >= TOTAL_NIGHTS) {
+    state = State.WIN;
+    showOverlay('win', {});
+  } else {
+    state = State.NIGHT_END;
+    showOverlay('nightEnd', {
+      nightEndSub: `Night ${night} of ${TOTAL_NIGHTS} complete`,
+      nightEndMsg: `Next night: ${(night+1)*2} zombies. Wood carried: ${player.wood}.` +
+                   (player.hasGun ? ' You still have the gun.' : ' Tip: grab the gun upstairs (E on the stairs).'),
+    });
+  }
+}
+
+// ---------- Rendering ----------
+function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // world region below HUD
+  ctx.save();
+  ctx.translate(0, HUD_H);
+
+  drawGround();
+  drawFloor(player.floor);
+  if (player.floor === 0) {
+    drawWoodPiles();
+    drawFurniture();
+    drawZombies();
+  } else {
+    drawGun();
+  }
+  drawBullets();
+  drawParticles();
+  drawPlayer();
+  drawInteractHint();
+
+  ctx.restore();
+  drawHUD();
+
+  // hurt vignette
+  if (player.hurtFlash > 0 && state === State.PLAYING) {
+    ctx.fillStyle = `rgba(211,59,59,${Math.min(0.4, player.hurtFlash)})`;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+}
+
+function drawGround() {
+  // outside grass
+  ctx.fillStyle = '#182014';
+  ctx.fillRect(0, 0, PLAY_W, PLAY_H);
+}
+
+function drawFloor(floor) {
+  const m = floor === 0 ? FLOOR0 : FLOOR1;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const t = m[r][c];
+      const x = c * TILE, y = r * TILE;
+      if (t === ' ') continue; // outside already drawn
+      // interior floor
+      if (t !== '#') {
+        ctx.fillStyle = floor === 0 ? '#3a3026' : '#2f3640';
+        ctx.fillRect(x, y, TILE, TILE);
+        // subtle floorboard lines
+        ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+        ctx.strokeRect(x + 0.5, y + 0.5, TILE, TILE);
+      }
+      if (t === '#') {
+        ctx.fillStyle = '#5a4a3a';
+        ctx.fillRect(x, y, TILE, TILE);
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(x, y, TILE, 5);
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+        ctx.strokeRect(x + 0.5, y + 0.5, TILE, TILE);
+      }
+      if (t === 's') {
+        ctx.fillStyle = '#7a6a4a';
+        ctx.fillRect(x, y, TILE, TILE);
+        ctx.strokeStyle = '#3a3020';
+        for (let i = 0; i < 4; i++) {
+          ctx.beginPath();
+          ctx.moveTo(x, y + i * TILE/4 + 4);
+          ctx.lineTo(x + TILE, y + i * TILE/4 + 4);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#e8dca0';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(floor === 0 ? '▲UP' : '▼DN', x + TILE/2, y + TILE/2 + 3);
+      }
+    }
+  }
+  // Draw openings (windows / doors) with barricades — only ground floor matters
+  if (floor === 0) {
+    for (const o of openings) drawOpening(o);
+  } else {
+    // upstairs windows are decorative
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c < COLS; c++) {
+        const t = FLOOR1[r][c];
+        if (t === 'w' || t === 'd') {
+          ctx.fillStyle = '#2a3d55';
+          ctx.fillRect(c*TILE, r*TILE, TILE, TILE);
+        }
+      }
+  }
+}
+
+function drawOpening(o) {
+  const x = o.col * TILE, y = o.row * TILE;
+  // opening base (dark = exposed to outside)
+  ctx.fillStyle = o.type === 'door' ? '#241a10' : '#20303f';
+  ctx.fillRect(x, y, TILE, TILE);
+  // frame
+  ctx.strokeStyle = '#6b5638';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(x + 1.5, y + 1.5, TILE - 3, TILE - 3);
+  ctx.lineWidth = 1;
+  // boards
+  if (o.furniture) {
+    // furniture barricade look
+    ctx.fillStyle = '#8a5a2a';
+    ctx.fillRect(x + 4, y + 4, TILE - 8, TILE - 8);
+    ctx.strokeStyle = '#5a3a18';
+    ctx.strokeRect(x + 4, y + 4, TILE - 8, TILE - 8);
+    ctx.beginPath(); ctx.moveTo(x+4,y+4); ctx.lineTo(x+TILE-4,y+TILE-4); ctx.stroke();
+  } else if (o.boards > 0) {
+    const n = Math.ceil(o.boards);
+    for (let i = 0; i < n; i++) {
+      const by = y + 3 + i * (TILE - 6) / MAX_BOARDS;
+      ctx.fillStyle = i % 2 ? '#b07b3a' : '#946028';
+      ctx.save();
+      ctx.translate(x + TILE/2, by + 3);
+      ctx.rotate((i % 2 ? 1 : -1) * 0.08);
+      ctx.fillRect(-TILE/2 + 2, -3, TILE - 4, 6);
+      ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+      ctx.strokeRect(-TILE/2 + 2, -3, TILE - 4, 6);
+      ctx.restore();
+    }
+  }
+}
+
+function drawWoodPiles() {
+  for (const wp of woodPiles) {
+    if (wp.stock <= 0) continue;
+    ctx.save();
+    ctx.translate(wp.x, wp.y);
+    for (let i = 0; i < 3; i++) {
+      ctx.fillStyle = i % 2 ? '#b07b3a' : '#946028';
+      ctx.fillRect(-12, -8 + i * 6, 24, 5);
+      ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+      ctx.strokeRect(-12, -8 + i * 6, 24, 5);
+    }
+    ctx.fillStyle = '#e8dca0';
+    ctx.font = 'bold 9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('WOOD ' + wp.stock, 0, -12);
+    ctx.restore();
+  }
+}
+
+function drawFurniture() {
+  for (const f of furnitures) {
+    if (f.used) continue;
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.fillStyle = '#8a5a2a';
+    ctx.fillRect(-f.w/2, -f.h/2, f.w, f.h);
+    ctx.strokeStyle = '#5a3a18';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-f.w/2, -f.h/2, f.w, f.h);
+    // chair back
+    ctx.fillStyle = '#6b431f';
+    ctx.fillRect(-f.w/2, -f.h/2, f.w, 6);
+    ctx.restore();
+  }
+}
+
+function drawGun() {
+  if (!gunPickup) return;
+  const g = gunPickup;
+  ctx.save();
+  ctx.translate(g.x, g.y);
+  const bob = Math.sin(performance.now() / 300) * 3;
+  ctx.translate(0, bob);
+  // gun icon
+  ctx.fillStyle = '#2b2b2b';
+  ctx.fillRect(-14, -3, 24, 6);
+  ctx.fillRect(-14, 0, 6, 9);
+  ctx.fillStyle = '#c9a24a';
+  ctx.fillRect(8, -4, 6, 3);
+  ctx.fillStyle = '#f5c542';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('GUN — press E', 0, -12);
+  ctx.restore();
+}
+
+function drawZombies() {
+  for (const z of zombies) {
+    ctx.save();
+    ctx.translate(z.x, z.y);
+    // body (green)
+    ctx.fillStyle = z.state === 'attack' ? '#4c8f3a' : '#3fa63f';
+    ctx.beginPath();
+    ctx.arc(0, 0, ZOMBIE_R, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#1e5a1e';
+    ctx.lineWidth = 2; ctx.stroke();
+    // eyes (yellow)
+    ctx.fillStyle = '#f5e042';
+    ctx.beginPath(); ctx.arc(-4, -3, 2.4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(4, -3, 2.4, 0, Math.PI*2); ctx.fill();
+    // mouth
+    ctx.strokeStyle = '#0d2f0d';
+    ctx.beginPath(); ctx.moveTo(-4, 5); ctx.lineTo(4, 5); ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawBullets() {
+  ctx.fillStyle = '#ffe27a';
+  for (const b of bullets) {
+    ctx.beginPath(); ctx.arc(b.x, b.y, 3, 0, Math.PI*2); ctx.fill();
+  }
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, p.life / p.max);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawPlayer() {
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  // body (white)
+  ctx.fillStyle = '#f2f2f2';
+  ctx.beginPath();
+  ctx.arc(0, 0, PLAYER_R, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#c8c8c8'; ctx.lineWidth = 2; ctx.stroke();
+  // aim direction / gun
+  let ax = player.faceX, ay = player.faceY;
+  if (mouse.over && state === State.PLAYING) {
+    ax = mouse.x - player.x; ay = mouse.y - player.y;
+    const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
+  }
+  if (player.hasGun) {
+    ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(ax * 18, ay * 18); ctx.stroke();
+  }
+  // eyes
+  ctx.fillStyle = '#333';
+  ctx.beginPath(); ctx.arc(ax*4 - 3, ay*4 - 2, 1.8, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(ax*4 + 3, ay*4 - 2, 1.8, 0, Math.PI*2); ctx.fill();
+  ctx.restore();
+}
+
+function drawInteractHint() {
+  if (state !== State.PLAYING) return;
+  let hint = null;
+  const tHere = tileAtPx(player.floor, player.x, player.y);
+  if (tHere === 's') hint = 'E: ' + (player.floor === 0 ? 'go upstairs' : 'go downstairs');
+  else if (player.floor === 1 && gunPickup &&
+           dist(player.x, player.y, gunPickup.x, gunPickup.y) < TILE) hint = 'E: take gun';
+  else if (player.floor === 0) {
+    for (const wp of woodPiles)
+      if (wp.stock > 0 && dist(player.x, player.y, wp.x, wp.y) < TILE) hint = 'E: grab wood';
+    if (!hint) for (const o of openings)
+      if (dist(player.x, player.y, o.x, o.y) < TILE*1.3 && o.boards < MAX_BOARDS && player.wood > 0)
+        hint = 'E: board it up';
+  }
+  if (hint) {
+    ctx.fillStyle = 'rgba(0,0,0,0.65)';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    const w = ctx.measureText(hint).width + 16;
+    ctx.fillRect(player.x - w/2, player.y - 34, w, 18);
+    ctx.fillStyle = '#f5c542';
+    ctx.fillText(hint, player.x, player.y - 21);
+  }
+}
+
+// ---------- HUD ----------
+function drawHUD() {
+  ctx.fillStyle = '#0d1315';
+  ctx.fillRect(0, 0, canvas.width, HUD_H);
+  ctx.fillStyle = 'rgba(107,211,107,0.15)';
+  ctx.fillRect(0, HUD_H - 3, canvas.width, 3);
+
+  ctx.textAlign = 'left';
+  // Icon
+  drawIconBadge(10, 8, 48);
+
+  // Night + timer
+  ctx.fillStyle = '#e6f0e6';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText(`NIGHT ${night}/${TOTAL_NIGHTS}`, 70, 26);
+  const mm = Math.max(0, Math.floor(timeLeft / 60));
+  const ss = Math.max(0, Math.floor(timeLeft % 60));
+  ctx.fillStyle = timeLeft < 30 ? '#d33b3b' : '#8fd6ff';
+  ctx.font = 'bold 20px monospace';
+  ctx.fillText(`${mm}:${ss.toString().padStart(2,'0')}`, 70, 50);
+
+  // Health bar
+  const hx = 200, hw = 160;
+  ctx.fillStyle = '#2a1414';
+  ctx.fillRect(hx, 14, hw, 16);
+  ctx.fillStyle = player.hp > 30 ? '#d33b3b' : '#ff7676';
+  ctx.fillRect(hx, 14, hw * Math.max(0, player.hp) / PLAYER_MAX_HP, 16);
+  ctx.strokeStyle = '#5a2a2a'; ctx.strokeRect(hx, 14, hw, 16);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif';
+  ctx.fillText('HP', hx, 44);
+
+  // Wood + gun
+  ctx.fillStyle = '#e8c078'; ctx.font = 'bold 15px sans-serif';
+  ctx.fillText(`🪵 Wood: ${player.wood}`, 380, 26);
+  ctx.fillStyle = player.hasGun ? '#f5c542' : '#777';
+  ctx.fillText(player.hasGun ? '🔫 Gun: ready' : '🔫 Gun: upstairs', 380, 48);
+
+  // Floor + zombies
+  ctx.fillStyle = '#bcd'; ctx.font = 'bold 14px sans-serif';
+  ctx.fillText(`Floor: ${player.floor === 0 ? 'Ground' : 'Upper'}`, 540, 26);
+  ctx.fillStyle = '#8fd68f';
+  ctx.fillText(`Zombies: ${zombies.length} (left: ${zombies.length + spawnQueue.length})`, 540, 48);
+
+  // Locker button (top-right)
+  const bx = PLAY_W - 58, by = 8, bw = 48, bh = 48;
+  ctx.fillStyle = '#1c2a2c';
+  roundRect(bx, by, bw, bh, 8); ctx.fill();
+  ctx.strokeStyle = '#3f5a5c'; ctx.lineWidth = 2; roundRect(bx, by, bw, bh, 8); ctx.stroke();
+  ctx.fillStyle = '#f5c542';
+  ctx.font = '22px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('🔒', bx + bw/2, by + 30);
+  ctx.fillStyle = '#9fb'; ctx.font = 'bold 8px sans-serif';
+  ctx.fillText('LOCKER', bx + bw/2, by + 44);
+  ctx.textAlign = 'left';
+}
+
+function drawIconBadge(x, y, size) {
+  // background
+  ctx.fillStyle = '#1c2a2c';
+  ctx.fillRect(x, y, size, size);
+  const cell = size / ICON_SIZE;
+  for (let r = 0; r < ICON_SIZE; r++)
+    for (let c = 0; c < ICON_SIZE; c++) {
+      const col = iconData[r][c];
+      if (!col) continue;
+      ctx.fillStyle = col;
+      ctx.fillRect(x + c*cell, y + r*cell, cell + 0.5, cell + 0.5);
+    }
+  ctx.strokeStyle = '#3f5a5c'; ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, size, size);
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// ---------- Utility ----------
+function dist(ax, ay, bx, by) { return Math.hypot(ax - bx, ay - by); }
+
+// ---------- Overlays management ----------
+const overlayIds = ['menu', 'nightEnd', 'gameOver', 'win', 'stopped'];
+function hideAllOverlays() {
+  overlayIds.forEach(id => document.getElementById(id).classList.remove('show'));
+  document.getElementById('locker').classList.remove('show');
+}
+function showOverlay(id, fields) {
+  hideAllOverlays();
+  for (const k in fields) {
+    const el = document.getElementById(k);
+    if (el) el.textContent = fields[k];
+  }
+  document.getElementById(id).classList.add('show');
+}
+
+// ---------- Locker / icon editor ----------
+const ICON_SIZE = 16;
+const iconCanvas = document.getElementById('iconCanvas');
+const ictx = iconCanvas.getContext('2d');
+let iconData = loadIcon();
+let paintColor = '#f2f2f2';
+let painting = false;
+
+const PALETTE = ['#f2f2f2', '#3fa63f', '#d33b3b', '#f5e042', '#8fd6ff',
+                 '#f5c542', '#8a5a2a', '#c060c0', '#ff8c42', '#222222', null];
+
+function loadIcon() {
+  try {
+    const raw = localStorage.getItem('zhd_icon');
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (Array.isArray(d) && d.length === ICON_SIZE) return d;
+    }
+  } catch (e) {}
+  // default: a little white face
+  const d = Array.from({ length: ICON_SIZE }, () => Array(ICON_SIZE).fill(null));
+  for (let r = 3; r < 13; r++) for (let c = 4; c < 12; c++) d[r][c] = '#f2f2f2';
+  d[6][6] = '#333'; d[6][9] = '#333'; d[9][6] = '#333'; d[9][7] = '#333'; d[9][8] = '#333'; d[9][9] = '#333';
+  return d;
+}
+function saveIcon() { localStorage.setItem('zhd_icon', JSON.stringify(iconData)); }
+
+function renderIconEditor() {
+  ictx.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
+  ictx.fillStyle = '#0e1417';
+  ictx.fillRect(0, 0, ICON_SIZE, ICON_SIZE);
+  for (let r = 0; r < ICON_SIZE; r++)
+    for (let c = 0; c < ICON_SIZE; c++) {
+      if (iconData[r][c]) { ictx.fillStyle = iconData[r][c]; ictx.fillRect(c, r, 1, 1); }
+    }
+}
+function iconPaintAt(evt) {
+  const rct = iconCanvas.getBoundingClientRect();
+  const c = Math.floor((evt.clientX - rct.left) / rct.width * ICON_SIZE);
+  const r = Math.floor((evt.clientY - rct.top) / rct.height * ICON_SIZE);
+  if (r < 0 || r >= ICON_SIZE || c < 0 || c >= ICON_SIZE) return;
+  iconData[r][c] = paintColor;
+  renderIconEditor();
+}
+iconCanvas.addEventListener('mousedown', e => { painting = true; iconPaintAt(e); });
+iconCanvas.addEventListener('mousemove', e => { if (painting) iconPaintAt(e); });
+window.addEventListener('mouseup', () => painting = false);
+// touch
+iconCanvas.addEventListener('touchstart', e => { painting = true; iconPaintAt(e.touches[0]); e.preventDefault(); }, {passive:false});
+iconCanvas.addEventListener('touchmove', e => { if (painting) iconPaintAt(e.touches[0]); e.preventDefault(); }, {passive:false});
+window.addEventListener('touchend', () => painting = false);
+
+function buildPalette() {
+  const wrap = document.getElementById('palette');
+  wrap.innerHTML = '';
+  PALETTE.forEach(col => {
+    const s = document.createElement('div');
+    s.className = 'swatch' + (col === paintColor ? ' active' : '');
+    s.style.background = col || 'repeating-conic-gradient(#555 0% 25%, #333 0% 50%) 50% / 10px 10px';
+    if (col === null) s.title = 'Eraser';
+    s.onclick = () => {
+      paintColor = col;
+      [...wrap.children].forEach(ch => ch.classList.remove('active'));
+      s.classList.add('active');
+    };
+    wrap.appendChild(s);
+  });
+}
+
+let prevStateBeforeLocker = State.MENU;
+function openLocker() {
+  prevStateBeforeLocker = state;
+  state = State.LOCKER;
+  renderIconEditor();
+  buildPalette();
+  document.getElementById('locker').classList.add('show');
+}
+function closeLocker() {
+  saveIcon();
+  document.getElementById('locker').classList.remove('show');
+  state = prevStateBeforeLocker;
+}
+
+document.getElementById('lockerSave').onclick = closeLocker;
+document.getElementById('lockerClear').onclick = () => {
+  iconData = Array.from({ length: ICON_SIZE }, () => Array(ICON_SIZE).fill(null));
+  renderIconEditor();
+};
+
+// ---------- Button wiring ----------
+document.getElementById('startBtn').onclick = () => { player.hasGun = false; player.wood = 0; startNight(1); };
+document.getElementById('nextNightBtn').onclick = () => startNight(night + 1);
+document.getElementById('retryBtn').onclick = () => { player.hasGun = false; player.wood = 0; startNight(1); };
+document.getElementById('playAgainBtn').onclick = () => { player.hasGun = false; player.wood = 0; startNight(1); };
+document.getElementById('stopBtn').onclick = () => showOverlay('stopped', {});
+
+// ---------- Boot ----------
+buildLevelFromMaps();
+showOverlay('menu', {});
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
